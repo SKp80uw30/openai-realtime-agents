@@ -226,6 +226,7 @@ export default function OrbShowcase() {
   const isUserTurn = conversationState === OrbState.Listening || conversationState === OrbState.Interrupted;
   const analysis = isUserTurn ? localAnalysis : remoteAnalysis;
 
+  const isWorkspaceConnected = activeMcpServers.length > 0;
   const totalTools = aggregateTools(activeMcpServers);
 
   const toolLabel = !areMcpServersReady
@@ -544,7 +545,7 @@ export default function OrbShowcase() {
         {/* Wordmark is optically centred on the screen axis (the orb's axis), so
             it sits in the flow centre with the settings control floated out of
             it — a justify-between row would push it off-centre by the gear. */}
-        <header className="relative flex items-center justify-center px-5 pt-4 sm:px-8 sm:pt-6">
+        <header className="relative z-20 flex items-center justify-center px-5 pt-4 sm:px-8 sm:pt-6">
           <p className="font-orby text-[0.9rem] uppercase leading-none tracking-[0.5em] text-slate-200/90 [text-shadow:0_0_18px_rgba(129,140,248,0.45)] sm:text-base">
             <span className="pl-[0.5em]">Orby</span>
           </p>
