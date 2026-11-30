@@ -1,0 +1,24 @@
+#!/bin/sh
+# Blocks a push that would ship a broken app.
+#
+#   every push:      npm run check     (type-check, lint, unit tests)
+#   push to main:    + npm run test:e2e (real build + browser smoke tests)
+#
+# main is what Railway deploys to production, so it gets the full check.
+# Emergency bypass: git push --no-verify  (then say why in the commit/PR).
+# Installed by `npm install` via the "prepare" script (core.hooksPath=.githooks).
+
+set -e
+
+pushes_main=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$remote_ref" = "refs/heads/main" ] && pushes_main=1
+done
+
+echo "pre-push: running npm run check…"
+npm run --silent check
+
+if [ "$pushes_main" = 1 ]; then
+  echo "pre-push: pushing to main (production) — running browser smoke tests…"
+  npm run --silent test:e2e
+fi
