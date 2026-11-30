@@ -21,14 +21,34 @@ npm run build
 # Start production server
 npm run start
 
-# Lint
-npm lint
+# Checks (see "Checks before shipping" below)
+npm run check        # type-check + lint + unit tests (~fast)
+npm run test:e2e     # production build + browser smoke tests (needs .env + DB)
+npm run verify       # both
 
 # Database operations (Prisma)
 npx prisma generate          # Generate Prisma client after schema changes
 npx prisma db push           # Push schema changes to database
 npx prisma studio            # Open Prisma Studio GUI
 ```
+
+## Checks before shipping
+
+`main` auto-deploys to production on Railway. Nothing reaches it unchecked:
+
+- **`npm run check`** — `tsc`, ESLint, and Vitest unit tests (`src/**/*.test.ts`). Unit tests cover the pure,
+  safety-critical logic: send/delete approval gating, spoken-confirmation matching, trust-ladder stages.
+- **`npm run test:e2e`** — builds into `.next-e2e` (never touches dev's `.next`), serves on :3100, and runs
+  `e2e/smoke.spec.ts` in headless Chrome as a seeded test user (`smoke-test@orby.invalid`, cookie minted in
+  `e2e/global-setup.ts`). Checks: no render crash, orb animates, orb stays inside its row at 1280×540 / 430×932 /
+  1440×700, settings menu items are on top and clickable, tools + Google connect panels open.
+- **Git hook** (`.githooks/pre-push`, installed by `npm install`): every push runs `check`; a push to `main`
+  also runs `test:e2e`. Bypass only in an emergency with `--no-verify`.
+- **CI** (`.github/workflows/ci.yml`): runs everything on every push/PR against a throwaway Postgres. Enable
+  Railway's "Wait for CI" so a red run blocks the deploy.
+
+When you fix a bug that a user could see, add a smoke or unit test that would have caught it. Keep commits to
+one topic — a commit titled "orb timing" that also rewrites the header is how the settings menu broke unnoticed.
 
 ## Environment Setup
 
@@ -107,7 +127,7 @@ Key responsibilities:
 4. Audio streams bidirectionally; agent responses trigger via server VAD
 5. MCP tool calls are intercepted, approved, and results returned to conversation
 
-**Approval gating**: `require_approval` is `'never'` by default (auto-execute, matching the original behavior) unless the client explicitly requests approval for specific tools. `OrbShowcase.tsx`'s `computeRequireApproval` does this for Gmail send/delete — see "Hands-Free Email Feature" below for why and how the approval is actually decided (not auto-approved).
+**Approval gating**: `require_approval` is `'never'` by default (auto-execute, matching the original behavior) unless the client explicitly requests approval for specific tools. `computeRequireApproval` (`orb-showcase/lib/mcpServers.ts`) does this for Gmail send/delete — see "Hands-Free Email Feature" below for why and how the approval is actually decided (not auto-approved).
 
 ### MCP (Model Context Protocol) Integration
 
@@ -116,12 +136,18 @@ Key responsibilities:
 **API Routes**:
 - `/api/session` - Creates OpenAI Realtime session with MCP tools
 - `/api/mcp/list-tools` - Lists available tools from an MCP server
-- `/api/mcp/oauth/register` - Stores Google Workspace OAuth tokens
-- `/api/mcp/auth-info` - Retrieves stored workspace credentials
+- `/api/mcp/oauth/register` - Dynamically registers an OAuth client with the MCP server (stores nothing)
+- `/api/mcp/oauth/token` - Exchanges the OAuth code for an access token (stores nothing)
+- `/api/mcp/auth-info` - Fetches the MCP server's OAuth metadata (authorize/token URLs)
 
 **Client-side**: `src/app/orb-showcase/GoogleWorkspaceConnector.tsx` manages MCP server UI and OAuth flow
 
-**Storage**: MCP servers are persisted in localStorage with key `mcpServers:personalAssistant`
+**Storage**: MCP servers (including the bearer token) are persisted **only** in browser localStorage, key
+`mcpServers:personalAssistant` — per browser and per origin, never in the database. The `WorkspaceCredential` table
+exists but nothing reads or writes it yet. Tokens are never refreshed.
+
+**Connect flow is two steps**: Step 1 "Authorize" (popup) only obtains a token; nothing is saved until Step 2
+"Save Server" lists the tools and persists the connection. Closing the panel after Step 1 discards it.
 
 **Important**: MCP servers include headers (like OAuth tokens) that are sent to OpenAI Realtime API as part of tool configuration
 
@@ -129,12 +155,18 @@ Key responsibilities:
 
 **Main Page**: `src/app/page.tsx` renders `OrbShowcase` component wrapped in context providers
 
-**OrbShowcase** (`src/app/orb-showcase/OrbShowcase.tsx`):
-- Authentication gate - shows login UI if not authenticated
-- OrbVisualizer - 3D animated orb with themes (Holographic, Cyberpunk, etc.)
-- Connection controls - Connect/Disconnect to Realtime API
-- MCP server management - Tool overlay for connecting Google Workspace
-- Session indicators - Live/Standby status, conversation state
+**OrbShowcase** (`src/app/orb-showcase/OrbShowcase.tsx`) is composition and layout only — the auth gate and the
+header / orb / dock grid. Behaviour lives beside it, each piece testable on its own:
+- `hooks/useMcpServers.ts` - connected tools, localStorage persistence, the tool-count label
+- `hooks/useOrbVoiceSession.ts` - Realtime connect/disconnect, orb state + caption + audio analysis, spoken
+  progress nudges (first use, stage graduation, streak)
+- `hooks/useAudioPlaybackElement.ts` - the hidden `<audio>` the assistant plays into
+- `lib/mcpServers.ts` - pure logic: send/delete approval gating (`computeRequireApproval`), `/api/session`
+  payload, stored-data parsing. Unit-tested in `lib/mcpServers.test.ts`
+- `SignInLanding.tsx`, `SettingsMenu.tsx`, `MicButton.tsx`, `ToolsOverlay.tsx`, `GraduationBanner.tsx`,
+  `ThemeSwitcher.tsx` - presentational pieces
+
+Don't grow OrbShowcase back into a god component: new behaviour goes in a hook or `lib/`, not inline.
 
 **Contexts**:
 - `TranscriptContext` - Manages conversation transcript breadcrumbs
@@ -191,7 +223,7 @@ exports which are untouched and still used by `App.tsx`/the scenario registry) o
 
 A pre-existing gap this feature closed: `/api/session` used to hard-code `require_approval: 'never'`, so every Gmail
 tool call — including send and delete — auto-executed with zero confirmation. Now:
-- `OrbShowcase.tsx`'s `computeRequireApproval` classifies each connected MCP server's known tools via
+- `computeRequireApproval` (`orb-showcase/lib/mcpServers.ts`) classifies each connected MCP server's known tools via
   `classifyIrreversibleGmailAction` (`emailAgent/irreversibleActions.ts`) into explicit `always`/`never` approval
   buckets, sent per-session to `/api/session`.
 - `useRealtimeSession.ts`'s `mcp_approval_request` handler (previously auto-approved everything) now checks the most
@@ -298,7 +330,7 @@ Guardrail configuration is in `src/app/agentConfigs/guardrails.ts`.
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence
 
-This project is indexed by GitNexus as **openai-realtime-agents** (1599 symbols, 2082 relationships, 29 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
+This project is indexed by GitNexus as **openai-realtime-agents** (1736 symbols, 2258 relationships, 33 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
 
 > If any GitNexus tool warns the index is stale, run `npx gitnexus analyze` in terminal first.
 
