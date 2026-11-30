@@ -24,7 +24,7 @@ async function createRealtimeSession(body: SessionRequestBody = {}) {
           allowed_tools: server.allowed_tools,
           // Defaults to 'never' (pre-existing behavior: auto-execute, we trust
           // this server) unless the client explicitly requests approval gating
-          // for specific tools — see OrbShowcase.tsx's irreversible-action gate.
+          // for specific tools — see computeRequireApproval in orb-showcase/lib/mcpServers.ts.
           require_approval: server.require_approval ?? ('never' as const),
         }))
       : undefined;

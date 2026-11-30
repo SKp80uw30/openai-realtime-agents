@@ -14,7 +14,7 @@ type UseOrbAudioAnalysisOptions = {
   enabled: boolean;
 };
 
-const DEFAULT_ANALYSIS: OrbAudioAnalysis = {
+export const DEFAULT_ANALYSIS: OrbAudioAnalysis = {
   volume: 0,
   bass: 0,
   mid: 0,

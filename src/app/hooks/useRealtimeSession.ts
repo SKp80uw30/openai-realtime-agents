@@ -395,7 +395,7 @@ export function useRealtimeSession(callbacks: RealtimeSessionCallbacks = {}) {
 
         // Non-irreversible tools shouldn't normally reach approval at all
         // (require_approval is only configured to gate send/delete — see
-        // OrbShowcase.tsx), but if one somehow does, fail open the same way
+        // computeRequireApproval in orb-showcase/lib/mcpServers.ts), but if one somehow does, fail open the same way
         // this always used to behave rather than silently stalling it.
         const approve = irreversibleAction === null || utteranceConfirms(irreversibleAction, lastUserUtteranceRef.current);
 
