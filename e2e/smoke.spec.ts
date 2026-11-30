@@ -55,14 +55,25 @@ for (const viewport of VIEWPORTS) {
 
     test('orb stays on screen and inside its row', async ({ page }) => {
       await page.goto('/');
-      const orb = await page.getByRole('img', { name: /orb/i }).boundingBox();
-      const row = await page.getByTestId('orb-row').boundingBox();
-      const dock = await page.getByTestId('action-dock').boundingBox();
-      expect(orb && row && dock).toBeTruthy();
-      expect(orb!.y, 'orb clipped off the top of the screen').toBeGreaterThanOrEqual(0);
-      expect(orb!.y + orb!.height, 'orb overlaps the action dock').toBeLessThanOrEqual(dock!.y + 1);
-      expect(orb!.height, 'orb collapsed to nothing').toBeGreaterThan(40);
-      expect(orb!.y).toBeGreaterThanOrEqual(row!.y - 1);
+      // The skills checklist in the dock loads after first paint, which grows
+      // the dock and reflows the orb. Measure until the layout settles (a
+      // transient mid-reflow overlap is not a bug; a lasting one is).
+      const layoutProblems = async () => {
+        const [orb, row, dock] = await Promise.all([
+          page.getByRole('img', { name: /orb/i }).boundingBox(),
+          page.getByTestId('orb-row').boundingBox(),
+          page.getByTestId('action-dock').boundingBox(),
+        ]);
+        if (!orb || !row || !dock) return ['orb, orb row, or dock not rendered'];
+        const problems: string[] = [];
+        const orbBottom = Math.round(orb.y + orb.height);
+        if (orb.y < 0) problems.push(`orb clipped off the top (top=${Math.round(orb.y)})`);
+        if (orbBottom > dock.y + 1) problems.push(`orb overlaps the dock (orb bottom=${orbBottom}, dock top=${Math.round(dock.y)})`);
+        if (orb.height <= 40) problems.push(`orb collapsed (height=${Math.round(orb.height)})`);
+        if (orb.y < row.y - 1) problems.push(`orb above its row (orb top=${Math.round(orb.y)}, row top=${Math.round(row.y)})`);
+        return problems;
+      };
+      await expect.poll(layoutProblems, { timeout: 10_000 }).toEqual([]);
     });
 
     test('settings menu opens above the orb and its items are clickable', async ({ page }) => {
